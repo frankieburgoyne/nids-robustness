@@ -4,3 +4,4 @@ models/
 __pycache__/
 *.parquet
 .ipynb_checkpoints/
+*.egg-info/
