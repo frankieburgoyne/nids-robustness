@@ -1,5 +1,7 @@
 import pandas as pd
 
+# Functions for loading and saving data in CSV and Parquet formats
+
 def load_csvs(paths: list[str]) -> pd.DataFrame:
     dfs = [pd.read_csv(p, low_memory=False) for p in paths]
     for df in dfs:

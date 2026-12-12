@@ -7,6 +7,7 @@ ROOT = Path(__file__).resolve().parents[1]   # the repo folder
 RAW_DIR = ROOT / "data" / "raw" / "cicids2017"
 OUT_PATH = ROOT / "data" / "cicids2017.parquet"
 
+# Script to build the CICIDS 2017 dataset into a single Parquet file
 
 def main() -> None:
     paths = sorted(RAW_DIR.glob("*.csv"))
