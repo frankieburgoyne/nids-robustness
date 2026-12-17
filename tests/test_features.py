@@ -49,3 +49,9 @@ def test_feature_matrix_has_no_identifiers_or_labels(fake_flows):
 def test_feature_matrix_can_include_dst_port(fake_flows):
     X, _, _ = feature_matrix(add_labels(clean(fake_flows)), include_dst_port=True)
     assert C.DST_PORT_COL in X.columns
+
+def test_clean_drops_rows_that_differ_only_by_port(fake_flows):
+    twin = fake_flows.iloc[[0]].copy()
+    twin[C.DST_PORT_COL] = twin[C.DST_PORT_COL] + 1
+    df = pd.concat([fake_flows, twin], ignore_index=True)
+    assert len(clean(df)) == len(fake_flows)

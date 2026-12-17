@@ -42,9 +42,11 @@ def clean(df, drop_duplicates=True):
     number_cols = df.select_dtypes("number").columns
     df = df.dropna(subset=number_cols)
 
-    # Drop repeated rows, ignoring ID columns when comparing
+    # Drop repeated rows, ignoring ID columns and destination port when comparing.
+    # The model never sees the port, so rows that differ only by port are twins to it.
     if drop_duplicates:
-        compare_cols = [col for col in df.columns if col not in C.IDENTIFIER_COLS]
+        ignore_cols = C.IDENTIFIER_COLS + [C.DST_PORT_COL]
+        compare_cols = [col for col in df.columns if col not in ignore_cols]
         df = df.drop_duplicates(subset=compare_cols)
     return df
 
