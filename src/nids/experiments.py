@@ -1,10 +1,12 @@
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
+from matplotlib.figure import Figure
 
-from nids.evaluate import evaluate, false_alerts_per_day, threshold_at_fpr
+from nids.evaluate import detection_by_family, evaluate, false_alerts_per_day, threshold_at_fpr
 from nids.features import feature_matrix
-from nids.split import split_random
+from nids.split import split_leave_family_out, split_random
 from nids.train import MODEL_NAMES, cap_benign, make_model, save_artifacts, score
 
 MAIN_FPR = 0.01               # the main false-positive rate
@@ -58,3 +60,70 @@ def run_e1(
     filename = "e1_results_dstport.csv" if include_dst_port else "e1_results.csv"
     results.to_csv(out_dir / filename, index=False)
     return results
+
+
+
+# Experiment E2: does each model catch an attack family it has never seen?
+# For each attack family: hide it from training, retrain, then check how much of it gets flagged.
+def run_e2(
+    df: pd.DataFrame,
+    out_dir: Path,
+    models=("rf", "xgb"),
+    seed: int = 42,
+) -> pd.DataFrame:
+    X, y, family = feature_matrix(df)
+    attack_families = sorted(f for f in family.unique() if f != "BENIGN")
+
+    rows = []
+    for held_out in attack_families:
+        # The hidden family goes only into test. Training and validation never see it.
+        s = split_leave_family_out(X, y, family, held_out=held_out, seed=seed)
+        X_train, y_train = cap_benign(s.X_train, s.y_train, max_benign=300_000, seed=seed)
+
+        for name in models:
+            print(f"Hiding {held_out}: training {name} on {len(X_train):,} flows...", flush=True)
+            model = make_model(name, seed=seed).fit(X_train, y_train)
+
+            # Same rule as E1: the threshold comes from validation benign flows, at 1% false positives
+            threshold = threshold_at_fpr(score(model, s.X_val[s.y_val == 0]), MAIN_FPR)
+
+            # Share of each attack family flagged in test. We only keep the hidden one.
+            caught = detection_by_family(s.fam_test, score(model, s.X_test), threshold)
+            rows.append({
+                "model": name,
+                "held_out": held_out,
+                "n_held_out": int((s.fam_test == held_out).sum()),  # small n = noisy rate
+                "detection_rate": caught[held_out],
+            })
+
+    results = pd.DataFrame(rows)
+
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    results.to_csv(out_dir / "e2_results.csv", index=False)
+    plot_e2(results, out_dir / "figures" / "e2_loao.png", models)
+    return results
+
+
+# Grouped bar chart: one group per hidden family, one bar per model
+def plot_e2(results: pd.DataFrame, path: Path, models) -> None:
+    table = results.pivot(index="held_out", columns="model", values="detection_rate")[list(models)]
+    counts = results.groupby("held_out")["n_held_out"].first()
+
+    x = np.arange(len(table))           # one slot per family
+    width = 0.8 / len(models)           # the bars share 80% of each slot
+
+    fig = Figure(figsize=(9, 4.5))      # Figure (not pyplot) never opens a window
+    ax = fig.subplots()
+    for i, name in enumerate(models):
+        ax.bar(x - 0.4 + width * (i + 0.5), table[name], width, label=name)
+
+    ax.set_xticks(x, [f"{fam}\n(n={counts[fam]:,})" for fam in table.index])
+    ax.set_ylim(0, 1.05)
+    ax.set_ylabel("Share of hidden family caught")
+    ax.set_title("E2: attack families the model never saw (1% false-positive rate)")
+    ax.legend()
+    fig.tight_layout()
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(path, dpi=150)

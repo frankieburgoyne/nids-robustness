@@ -1,8 +1,16 @@
 from conftest import make_fake_flows
 from nids.features import clean, add_labels
-from nids.experiments import run_e1
+from nids.experiments import run_e1, run_e2
 
 def test_run_e1_smoke(tmp_path):
     df = add_labels(clean(make_fake_flows(600)))
     res = run_e1(df, tmp_path)
     assert len(res) == 6 and (tmp_path / "e1_results.csv").exists()
+
+def test_run_e2_smoke(tmp_path):
+    df = add_labels(clean(make_fake_flows(600)))
+    n_families = df.loc[df["family"] != "BENIGN", "family"].nunique()
+    res = run_e2(df, tmp_path)
+    assert len(res) == 2 * n_families
+    assert (tmp_path / "e2_results.csv").exists()
+    assert (tmp_path / "figures" / "e2_loao.png").exists()
