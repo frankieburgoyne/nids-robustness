@@ -8,7 +8,6 @@ joblib==1.6.0
 kiwisolver==1.5.1
 matplotlib==3.11.2
 narwhals==2.31.0
--e git+https://github.com/frankieburgoyne/nids-robustness.git@84f3cfc087bef19df628d9dd1409301a1f1e3bc1#egg=nids
 numpy==2.5.5
 packaging==26.4
 pandas==3.1.2
