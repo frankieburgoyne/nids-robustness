@@ -27,3 +27,11 @@ def make_fake_flows(n: int = 200, seed: int = 0) -> pd.DataFrame:
 @pytest.fixture
 def fake_flows() -> pd.DataFrame:
     return make_fake_flows()
+
+@pytest.fixture
+def trained_artifacts(tmp_path):
+    from nids.features import clean, add_labels, feature_matrix
+    from nids.train import make_model, save_artifacts
+    X, y, _ = feature_matrix(add_labels(clean(make_fake_flows(300))))
+    save_artifacts(make_model("xgb").fit(X, y), 0.5, list(X.columns), tmp_path, "xgb")
+    return tmp_path, list(X.columns)
