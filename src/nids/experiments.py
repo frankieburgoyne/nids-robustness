@@ -5,6 +5,7 @@ import pandas as pd
 from matplotlib.figure import Figure
 
 from nids.attack import controllable_features, evade, feature_budgets
+from nids.defend import adversarial_augment
 from nids.evaluate import detection_by_family, evaluate, false_alerts_per_day, threshold_at_fpr
 from nids.features import feature_matrix
 from nids.split import split_leave_family_out, split_random
@@ -217,3 +218,79 @@ def plot_e4(results: pd.DataFrame, path: Path) -> None:
 
     path.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(path, dpi=150)
+
+# Repeat E2 for one model, with and without the defense. Returns one row per hidden family.
+def _e2_before_and_after(X, y, family, name: str, budget: float, seed: int) -> pd.DataFrame:
+    rows = []
+    for held_out in sorted(f for f in family.unique() if f != "BENIGN"):
+        print(f"Hiding {held_out}: training {name} before and after the defense...", flush=True)
+        s = split_leave_family_out(X, y, family, held_out=held_out, seed=seed)
+        X_train, y_train = cap_benign(s.X_train, s.y_train, max_benign=300_000, seed=seed)
+        X_hidden = s.X_test[s.fam_test == held_out]
+
+        before, before_threshold = _fit_with_threshold(name, X_train, y_train, s, seed)
+
+        # The disguised flows come from this training set only, so the hidden family stays hidden
+        limits = _training_budgets(X_train, y_train, budget)
+        X_aug, y_aug = adversarial_augment(before, X_train, y_train, limits, before_threshold, seed=seed)
+        after, after_threshold = _fit_with_threshold(name, X_aug, y_aug, s, seed)
+
+        rows.append({
+            "model": name,
+            "held_out": held_out,
+            "before": float((score(before, X_hidden) > before_threshold).mean()),
+            "after": float((score(after, X_hidden) > after_threshold).mean()),
+        })
+    return pd.DataFrame(rows)
+
+
+# Experiment E5: does training on disguised attacks help? And does it also help with never-seen attacks?
+def run_e5(
+    df: pd.DataFrame,
+    out_dir: Path,
+    models=("xgb",),
+    seed: int = 42,
+) -> pd.DataFrame:
+    budget = 0.10
+    X, y, family = feature_matrix(df)
+    s = split_random(X, y, family, seed=seed)
+    X_train, y_train = cap_benign(s.X_train, s.y_train, seed=seed)
+    limits = _training_budgets(X_train, y_train, budget)
+    X_attack = _sample_test_attacks(s, 2000, seed)   # the same flows E4 used
+
+    rows = []
+    family_tables = []
+    for name in models:
+        print(f"Training {name} before and after the defense...", flush=True)
+        before, before_threshold = _fit_with_threshold(name, X_train, y_train, s, seed)
+        X_aug, y_aug = adversarial_augment(before, X_train, y_train, limits, before_threshold, seed=seed)
+        # The new model gets its own threshold, so both versions aim for 1% false positives
+        after, after_threshold = _fit_with_threshold(name, X_aug, y_aug, s, seed)
+
+        by_family = _e2_before_and_after(X, y, family, name, budget, seed)
+        family_tables.append(by_family)
+
+        for version, model, threshold in (
+            ("before", before, before_threshold),
+            ("after", after, after_threshold),
+        ):
+            metrics = evaluate(s.y_test, score(model, s.X_test), threshold)
+            # Attack each version from scratch, so the new model faces disguises made for it
+            rate, _ = _evasion_rate(model, X_attack, threshold, limits, seed)
+            rows.append({
+                "model": name,
+                "version": version,
+                "clean_detection": metrics["detection_rate"],
+                "fpr": metrics["fpr"],
+                "evasion_rate_0.10": rate,
+                "loao_mean_detection": by_family[version].mean(),
+            })
+
+    results = pd.DataFrame(rows)
+
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    results.to_csv(out_dir / "e5_results.csv", index=False)
+    # The average can hide one family going up and another going down, so save each family too
+    pd.concat(family_tables).to_csv(out_dir / "e5_by_family.csv", index=False)
+    return results

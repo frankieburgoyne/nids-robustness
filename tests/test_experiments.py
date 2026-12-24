@@ -1,6 +1,6 @@
 from conftest import make_fake_flows
 from nids.features import clean, add_labels
-from nids.experiments import run_e1, run_e2, run_e4
+from nids.experiments import run_e1, run_e2, run_e4, run_e5
 
 def test_run_e1_smoke(tmp_path):
     df = add_labels(clean(make_fake_flows(600)))
@@ -20,3 +20,9 @@ def test_run_e4_smoke(tmp_path):
     assert len(run_e4(df, tmp_path)) == 6
     assert (tmp_path / "e4_results.csv").exists()
     assert (tmp_path / "figures" / "e4_evasion.png").exists()
+
+def test_run_e5_smoke(tmp_path):
+    df = add_labels(clean(make_fake_flows(600)))
+    res = run_e5(df, tmp_path)
+    assert list(res["version"]) == ["before", "after"]
+    assert (tmp_path / "e5_results.csv").exists()
