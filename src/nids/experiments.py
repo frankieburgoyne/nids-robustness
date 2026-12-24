@@ -294,3 +294,57 @@ def run_e5(
     # The average can hide one family going up and another going down, so save each family too
     pd.concat(family_tables).to_csv(out_dir / "e5_by_family.csv", index=False)
     return results
+
+# Experiment E3: does a detector built on the 2017 network still work on the 2018 one?
+# Both tables must already be cleaned and labeled. Returns one row per model and shared attack family.
+def run_e3(
+    df17: pd.DataFrame,
+    df18: pd.DataFrame,
+    out_dir: Path,
+    models=("rf", "xgb"),
+    seed: int = 42,
+    min_rows: int = 200,
+) -> pd.DataFrame:
+    # Same split, cap and seed as E1, so these are the same models as in E1
+    X, y, family = feature_matrix(df17)
+    s = split_random(X, y, family, seed=seed)
+    X_train, y_train = cap_benign(s.X_train, s.y_train, seed=seed)
+
+    X18, y18, family18 = feature_matrix(df18)
+    X18 = X18[X.columns]   # same columns, in the order the models were trained on
+
+    # Only grade families the model trained on, with enough 2018 flows to trust the percentage
+    counts = family18[y18 == 1].value_counts()
+    shared = [f for f in sorted(counts.index) if counts[f] >= min_rows and (s.fam_train == f).any()]
+
+    rows = []
+    for name in models:
+        print(f"Training {name} on {len(X_train):,} flows from 2017...", flush=True)
+        # The threshold comes from 2017 only. 2018 is never used to choose anything.
+        model, threshold = _fit_with_threshold(name, X_train, y_train, s, seed)
+
+        print(f"Testing {name} on {len(X18):,} flows from 2018...", flush=True)
+        scores17 = score(model, s.X_test)
+        scores18 = score(model, X18)
+        fpr17 = evaluate(s.y_test, scores17, threshold)["fpr"]
+        fpr18 = evaluate(y18, scores18, threshold)["fpr"]
+        caught17 = detection_by_family(s.fam_test, scores17, threshold)
+        caught18 = detection_by_family(family18, scores18, threshold)
+
+        for fam in shared:
+            rows.append({
+                "model": name,
+                "fpr_2017": fpr17,       # the false-alarm rate belongs to the model, so it repeats on each row
+                "fpr_2018": fpr18,
+                "family": fam,
+                "n_2018": int(counts[fam]),
+                "detection_2017": caught17[fam],
+                "detection_2018": caught18[fam],
+            })
+
+    results = pd.DataFrame(rows)
+
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    results.to_csv(out_dir / "e3_results.csv", index=False)
+    return results

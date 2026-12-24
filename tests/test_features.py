@@ -55,3 +55,8 @@ def test_clean_drops_rows_that_differ_only_by_port(fake_flows):
     twin[C.DST_PORT_COL] = twin[C.DST_PORT_COL] + 1
     df = pd.concat([fake_flows, twin], ignore_index=True)
     assert len(clean(df)) == len(fake_flows)
+
+def test_2018_labels_are_mapped(fake_flows):
+    df = fake_flows.head(3).copy()
+    df[C.LABEL_COL] = ["DDoS-HOIC", "SSH-BruteForce", "Infiltration - NMAP Portscan"]
+    assert list(add_labels(df)["family"]) == ["DDoS", "BruteForce", "PortScan"]

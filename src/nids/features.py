@@ -31,6 +31,21 @@ FAMILY_MAP = {
     "SSH-Patator - Attempted": "BruteForce",
     "Botnet - Attempted": "Botnet",
     "Infiltration - Attempted": "Other",
+    # The 2018 data names its attacks differently
+    "DDoS-HOIC": "DDoS",
+    "DDoS-LOIC-HTTP": "DDoS",
+    "DDoS-LOIC-UDP": "DDoS",
+    "DDoS-LOIC-UDP - Attempted": "DDoS",
+    "Botnet Ares": "Botnet",
+    "Botnet Ares - Attempted": "Botnet",
+    "SSH-BruteForce": "BruteForce",
+    "FTP-BruteForce - Attempted": "BruteForce",
+    "Infiltration - NMAP Portscan": "PortScan",
+    "Infiltration - Communication Victim Attacker": "Other",
+    "Infiltration - Dropbox Download": "Other",
+    "Infiltration - Dropbox Download - Attempted": "Other",
+    "Web Attack - SQL": "WebAttack",
+    "Web Attack - SQL - Attempted": "WebAttack",
 }
 
 # remove rows with NaN or Inf in any number column, and optionally drop duplicates ignoring ID columns
