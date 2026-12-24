@@ -4,6 +4,7 @@ import numpy as np
 import pandas as pd
 from matplotlib.figure import Figure
 
+from nids.attack import controllable_features, evade, feature_budgets
 from nids.evaluate import detection_by_family, evaluate, false_alerts_per_day, threshold_at_fpr
 from nids.features import feature_matrix
 from nids.split import split_leave_family_out, split_random
@@ -122,6 +123,95 @@ def plot_e2(results: pd.DataFrame, path: Path, models) -> None:
     ax.set_ylim(0, 1.05)
     ax.set_ylabel("Share of hidden family caught")
     ax.set_title("E2: attack families the model never saw (1% false-positive rate)")
+    ax.legend()
+    fig.tight_layout()
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(path, dpi=150)
+
+    # Train one model and pick its threshold from validation benign flows, the same way E1 does
+def _fit_with_threshold(name: str, X_train, y_train, s, seed: int):
+    model = make_model(name, seed=seed).fit(X_train, y_train)
+    threshold = threshold_at_fpr(score(model, s.X_val[s.y_val == 0]), MAIN_FPR)
+    return model, threshold
+
+
+# How far each controllable feature may go up, measured from the benign training flows
+def _training_budgets(X_train, y_train, budget: float) -> pd.Series:
+    cols = controllable_features(list(X_train.columns))
+    return feature_budgets(X_train[y_train == 0], cols, budget)
+
+
+# Pick up to n attack flows from the test set
+def _sample_test_attacks(s, n: int, seed: int) -> pd.DataFrame:
+    attacks = s.X_test[s.y_test == 1]
+    return attacks.sample(min(n, len(attacks)), random_state=seed)
+
+
+# Of the attacks the model catches, what share gets past it once disguised?
+# Returns that share and how many attacks were caught to begin with.
+def _evasion_rate(model, X_attack, threshold: float, budgets: pd.Series, seed: int) -> tuple[float, int]:
+    # Attacks that were already missed don't count as wins for the disguise
+    detected = X_attack[score(model, X_attack) > threshold]
+    if len(detected) == 0:
+        return float("nan"), 0
+
+    _, success = evade(model, detected, threshold, budgets, seed=seed)
+    return float(success.mean()), len(detected)
+
+
+# Experiment E4: how many caught attacks can get past the detector by disguising themselves?
+def run_e4(
+    df: pd.DataFrame,
+    out_dir: Path,
+    models=("rf", "xgb"),
+    budgets=(0.05, 0.10, 0.20),
+    n_attack: int = 2000,
+    seed: int = 42,
+) -> pd.DataFrame:
+    # Same split, cap and seed as E1, so these are the same models as in E1
+    X, y, family = feature_matrix(df)
+    s = split_random(X, y, family, seed=seed)
+    X_train, y_train = cap_benign(s.X_train, s.y_train, seed=seed)
+    X_attack = _sample_test_attacks(s, n_attack, seed)
+
+    rows = []
+    for name in models:
+        print(f"Training {name} on {len(X_train):,} flows...", flush=True)
+        model, threshold = _fit_with_threshold(name, X_train, y_train, s, seed)
+
+        for budget in budgets:
+            print(f"Attacking {name} with a {budget:.0%} budget...", flush=True)
+            limits = _training_budgets(X_train, y_train, budget)
+            rate, n_detected = _evasion_rate(model, X_attack, threshold, limits, seed)
+            rows.append({
+                "model": name,
+                "budget": budget,
+                "n_detected": n_detected,
+                "evasion_rate": rate,
+            })
+
+    results = pd.DataFrame(rows)
+
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    results.to_csv(out_dir / "e4_results.csv", index=False)
+    plot_e4(results, out_dir / "figures" / "e4_evasion.png")
+    return results
+
+
+# Line chart: evasion rate as the budget grows, one line per model
+def plot_e4(results: pd.DataFrame, path: Path) -> None:
+    fig = Figure(figsize=(7, 4.5))
+    ax = fig.subplots()
+    for name, group in results.groupby("model"):
+        ax.plot(group["budget"] * 100, group["evasion_rate"] * 100, marker="o", label=name)
+
+    ax.set_xticks(sorted(results["budget"].unique() * 100))
+    ax.set_ylim(bottom=0)
+    ax.set_xlabel("Budget (% of the normal benign range)")
+    ax.set_ylabel("Caught attacks that got past (%)")
+    ax.set_title("E4: disguised attacks (1% false-positive rate)")
     ax.legend()
     fig.tight_layout()
 
